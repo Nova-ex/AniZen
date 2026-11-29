@@ -62,9 +62,9 @@ android {
     defaultConfig {
         applicationId = "app.anizen"
 
-        versionCode = 731
+        versionCode = 732
         // ANZ -->
-        versionName = "2.7v.1"
+        versionName = "2.8v"
         // ANZ <--
 
         manifestPlaceholders["author"] = "@salmanbappi"
@@ -87,7 +87,7 @@ android {
             // ANZ -->
             applicationIdSuffix = ".nova"
             signingConfig = signingConfigs.getByName("nova")
-            // Keep debug versionName clean so Android App Info displays "2.7v"
+            // Keep debug versionName clean so Android App Info displays "2.8v"
             isPseudoLocalesEnabled = false
             // ANZ <--
         }
@@ -257,16 +257,16 @@ android {
             }
             // ANZ -->
             if (buildType.name == "debug") {
-                output?.versionNameOverride = "2.7v"
+                output?.versionNameOverride = "2.8v"
             }
             val abiProp = project.findProperty("abiList") as? String
             val singleAbi = abiProp?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.size == 1
             val baseOutput = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
             val abiFilter = output?.getFilter(com.android.build.VariantOutput.FilterType.ABI)
             baseOutput?.outputFileName = if (abiFilter.isNullOrBlank() || singleAbi) {
-                "AniZen-2.7v.apk"
+                "AniZen-2.8v.apk"
             } else {
-                "AniZen-2.7v-$abiFilter.apk"
+                "AniZen-2.8v-$abiFilter.apk"
             }
             // ANZ <--
         }

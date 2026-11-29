@@ -1,4 +1,4 @@
-name: Build AniZen 2.7v APK
+name: Build AniZen 2.8v APK
 
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build AniZen-2.7v APK (arm64-v8a)
+    name: Build AniZen-2.8v APK (arm64-v8a)
     runs-on: ubuntu-latest
 
     steps:
@@ -57,10 +57,10 @@ jobs:
       - name: Assemble arm64-v8a APK (signed)
         run: ./gradlew assembleDebug -PabiList=arm64-v8a --no-daemon
 
-      - name: Prepare and Verify AniZen-2.7v.apk
+      - name: Prepare and Verify AniZen-2.8v.apk
         run: |
           set -euo pipefail
-          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 2 -name 'AniZen-2.7v.apk' | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 2 -name 'AniZen-2.8v.apk' | head -n 1)
           if [ -z "$APK_PATH" ]; then
             APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 2 -name '*arm64-v8a*.apk' | head -n 1)
           fi
@@ -68,14 +68,14 @@ jobs:
             echo "No arm64-v8a debug APK found in app/build/outputs/apk/debug"
             exit 1
           fi
-          echo "Preparing $APK_PATH -> AniZen-2.7v.apk"
-          cp "$APK_PATH" AniZen-2.7v.apk
-          ls -lh AniZen-2.7v.apk
+          echo "Preparing $APK_PATH -> AniZen-2.8v.apk"
+          cp "$APK_PATH" AniZen-2.8v.apk
+          ls -lh AniZen-2.8v.apk
 
           BUILD_TOOLS_DIR=$(ls -d "${ANDROID_SDK_ROOT:-$ANDROID_HOME}"/build-tools/* | sort -V | tail -n 1)
           echo "Using build-tools: $BUILD_TOOLS_DIR"
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs AniZen-2.7v.apk
-          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging AniZen-2.7v.apk)
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs AniZen-2.8v.apk
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging AniZen-2.8v.apk)
           echo "$BADGING" | grep -E "package:|sdkVersion|targetSdkVersion|native-code|application:"
           if echo "$BADGING" | grep -qi "testOnly"; then
             echo "ERROR: APK has android:testOnly set!"
@@ -90,39 +90,39 @@ jobs:
             exit 1
           fi
 
-      - name: Upload AniZen-2.7v Artifact
+      - name: Upload AniZen-2.8v Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AniZen-2.7v
-          path: AniZen-2.7v.apk
+          name: AniZen-2.8v
+          path: AniZen-2.8v.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release (2.7v)
+      - name: Publish GitHub Release (2.8v)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: 2.7v
-          name: AniZen 2.7v
+          tag_name: 2.8v
+          name: AniZen 2.8v
           body: |
-            Automated signed `arm64-v8a` build of **AniZen 2.7v** (`app.anizen.nova`) — installs directly as an in-place update over **AniZen 2.5v** without losing any library data, extensions, or settings.
+            Automated signed `arm64-v8a` build of **AniZen 2.8v** (`app.anizen.nova`) — installs directly as an in-place update over **AniZen 2.7v** without losing any library data, extensions, or settings.
 
-            ### What's New & Fixed in 2.7v
-            - **Anime4K & MPV Renderer Restored to Original 2.5v / Upstream AniZen:**
-              - Reverted all `2.6-fix` Anime4K `.glsl` shader, preset, and MPV renderer/decoder modifications back to exact upstream `salmanbappi/AniZen` (`2.5v`), while keeping custom `PlayerActivity.setHttpOptions` header/cookie passthrough for CloudStream and SFTP streams.
-            - **CloudStream Extensions Across Global Search, Source Merge, Tracker Import & Backup Restore:**
-              - Normalized `CloudStreamAnimeSource.lang` to lowercase ISO-639-1 codes (`ar`, `en`, `all`, etc.) and ensured CloudStream extensions are never hidden by `enabledLanguages` or `ExtensionManager`-only filters in Global Search, Migration / Tracker Import, and Source Merge.
-              - Made `CloudStreamAnimeSource.getSearchAnime` fully stateless with automatic fallback to `quickSearch(query)` when `search(query)` returns empty, and ensured `getAnimeDetails` / `getEpisodeList` resolve cleanly for Merged Anime entries.
-              - Stabilized `CloudStreamSourceIds` with deterministic hashing on canonical `pluginPackageName:mainApi.name` (with automatic legacy `2.5v` ID resolution so existing library entries and backups upgrade seamlessly) and awaited CloudStream startup readiness in `AndroidSourceManager` and `BackupRestorer`.
-            - **Built-in Online Subtitles (OpenSubtitles) & Reliable External Subtitles in Player:**
-              - Hardened local external subtitle loading (`.srt`, `.ass`, `.vtt`, `.ssa`) by caching picked SAF files with preserved extensions and immediately selecting them in MPV (`sub-add ... select`) across CloudStream, SFTP, and standard streams.
-              - Added **Online Subtitles (OpenSubtitles)** directly inside the player's **Subtitles** sheet with pre-filled `TrackerTitleNormalizer`-cleaned anime titles, episode/season filters, and language chips (**Arabic `ar`**, **English `en`**, **All**). Works out of the box with no API key required, plus optional OpenSubtitles.com API key / account credentials in **Settings → Player → Subtitles**.
+            ### What's New & Fixed in 2.8v
+            - **Full Simkl Tracking for Movies, TV Series, and Anime:**
+              - Upgraded `SimklApi.search()` to query `/search/anime`, `/search/tv`, and `/search/movie` in parallel (`coroutineScope` + `async`), merging and deduplicating results by `ids.simkl` with clear `"Movie"`, `"TV Show"`, and `"Anime"` labels, release year, overview/summary, `_m.jpg` posters, episode counts (`1` for movies), and canonical `https://simkl.com/{movies|tv|anime}/{id}` tracking URLs (no destructive DB schema migration required).
+              - Added full **Movie** syncing (`total_episodes = 1`, `/sync/history`, `/sync/add-to-list`, `/sync/ratings`, and `/sync/all-items/movies/` refresh).
+              - Added **Multi-Season TV Show** episode mapping via `/tv/{id}?extended=full` and `/tv/episodes/{id}?extended=full` so AniZen's episode numbers map accurately onto Simkl's `seasons[].episodes[]` structure across seasons, alongside `/sync/all-items/shows/` refresh and ratings sync.
+              - Preserved existing Anime tracking and fixed Simkl library import URLs for TV shows.
+            - **Improved Arabic & Movie/Series Title Normalization (`TrackerTitleNormalizer`):**
+              - Strips both Arabic streaming/movie/series tags (`فيلم`, `الفيلم`, `مسلسل`, `المسلسل`, `الموسم`, `السيزون`, `الحلقة`, `مترجم`, `مدبلج`, `اون لاين`, etc.) and common release/quality tags (`1080p`, `720p`, `480p`, `BluRay`, `WEB-DL`, `HDRip`, `x264`, `x265`, `HEVC`, etc.) on both Arabic and English titles before querying Simkl, with automatic raw-title fallback.
+            - **All Existing Custom Features Preserved:**
+              - CloudStream `.cs3` extensions, Global Search / Merge / Import, Built-in Online Subtitles (OpenSubtitles), FTP/SFTP Anime Source, and original 2.5v Anime4K / MPV renderer.
 
             ### Build Info
-            - Package ID: `app.anizen.nova` (direct in-place update over `2.5v`)
-            - Version: `2.7v`
+            - Package ID: `app.anizen.nova` (direct in-place update over `2.7v`)
+            - Version: `2.8v`
             - Signing: Persistent Nova keystore (v1 + v2 + v3)
             - ABI: `arm64-v8a`
             - Commit: `${{ github.sha }}`
             - Branch: `${{ github.ref_name }}`
-          files: AniZen-2.7v.apk
+          files: AniZen-2.8v.apk
           prerelease: false
           make_latest: true

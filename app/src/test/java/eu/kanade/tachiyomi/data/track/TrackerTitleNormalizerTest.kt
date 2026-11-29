@@ -44,5 +44,36 @@ class TrackerTitleNormalizerTest {
     fun `falls back safely when title only contains Arabic tag words`() {
         TrackerTitleNormalizer.normalizeForAutoMatch("فيلم مترجم") shouldBe "فيلم مترجم"
     }
+
+    @Test
+    fun `strips Arabic movie and series tags combined with release quality tags`() {
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "فيلم Inception 1080p BluRay مترجم اون لاين",
+        ) shouldBe "Inception"
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "مسلسل Breaking Bad الموسم الثاني الحلقة 5 720p WEB-DL مترجم",
+        ) shouldBe "Breaking Bad"
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "المسلسل Stranger Things السيزون 4 مدبلج HDRip",
+        ) shouldBe "Stranger Things"
+    }
+
+    @Test
+    fun `strips movie and series release tags from English titles`() {
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "Dune Part Two 1080p WEB-DL",
+        ) shouldBe "Dune Part Two"
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "Oppenheimer [720p BluRay]",
+        ) shouldBe "Oppenheimer"
+        TrackerTitleNormalizer.normalizeForAutoMatch(
+            "Interstellar (480p HDRip)",
+        ) shouldBe "Interstellar"
+    }
+
+    @Test
+    fun `falls back safely when title only contains release tags`() {
+        TrackerTitleNormalizer.normalizeForAutoMatch("1080p BluRay WEB-DL") shouldBe "1080p BluRay WEB-DL"
+    }
 }
 // ANZ <--

@@ -22,12 +22,12 @@ object TrackerTitleNormalizer {
     // Multi-word Arabic streaming phrases (stripped first)
     private val ARABIC_PHRASE_PATTERNS = listOf(
         Regex("(?<![\\p{L}\\p{N}])(?:اون|أون)\\s+لاين(?![\\p{L}\\p{N}])"),
-        Regex("(?<![\\p{L}\\p{N}])بجود[ةه]\\s+عالي[ةه](?![\\p{L}\\p{N}])"),
+        Regex("(?<![\\p{L}\\p{N}])ب?جود[ةه]\\s+عالي[ةه](?![\\p{L}\\p{N}])"),
         Regex("(?<![\\p{L}\\p{N}])جميع\\s+الحلقات(?![\\p{L}\\p{N}])"),
         Regex("(?<![\\p{L}\\p{N}])حلق[ةه]\\s+خاص[ةه](?![\\p{L}\\p{N}])"),
-        Regex("(?<![\\p{L}\\p{N}])بدون\\s+حجب(?![\\p{L}\\p{N}])"),
-        Regex("(?<![\\p{L}\\p{N}])النسخ[ةه]\\s+ال[أإآا]?صلي[ةه](?![\\p{L}\\p{N}])"),
-        Regex("(?<![\\p{L}\\p{N}])(?:ال)?(?:موسم|جزء)\\s+(?:$ORDINAL_WORDS|$DIGITS_PATTERN)(?![\\p{L}\\p{N}])"),
+        Regex("(?<![\\p{L}\\p{N}])بدون\\s+(?:حجب|[إا]علانات)(?![\\p{L}\\p{N}])"),
+        Regex("(?<![\\p{L}\\p{N}])(?:ال)?نسخ[ةه]\\s+ال[أإآا]?صلي[ةه](?![\\p{L}\\p{N}])"),
+        Regex("(?<![\\p{L}\\p{N}])(?:ال)?(?:موسم|جزء|سيزون)\\s+(?:$ORDINAL_WORDS|$DIGITS_PATTERN)(?![\\p{L}\\p{N}])"),
         Regex("(?<![\\p{L}\\p{N}])(?:ال)?حلق[ةه]\\s+(?:$ORDINAL_WORDS|$DIGITS_PATTERN)(?![\\p{L}\\p{N}])"),
         Regex("(?<![\\p{L}\\p{N}])(?:ال)?حلقات\\s+$DIGITS_PATTERN(?:\\s*[-–—]\\s*$DIGITS_PATTERN)?(?![\\p{L}\\p{N}])"),
     )
@@ -41,12 +41,14 @@ object TrackerTitleNormalizer {
             "كامل[ةه]?|" +
             "مشاهد[ةه]|" +
             "تحميل|" +
+            "حصر[يی][ااً]?|" +
             "الموسم|موسم|" +
+            "السيزون|سيزون|" +
             "الجزء|جزء|" +
             "الحلق[ةه]|حلق[ةه]|الحلقات|" +
             "انم[يیى]|أنم[يیى]|" +
-            "فيلم|فلم|افلام|أفلام|" +
-            "مسلسل(?:ات)?|" +
+            "الفيلم|فيلم|الفلم|فلم|افلام|أفلام|" +
+            "المسلسل|مسلسل(?:ات)?|" +
             "كرتون|كارتون|" +
             "اوفا|أوفا|" +
             "بالعرب[يی][ةه]?|عرب[يی][ةه]?|" +
@@ -54,9 +56,21 @@ object TrackerTitleNormalizer {
             ")(?![\\p{L}\\p{N}])",
     )
 
-    // Latin quality/release noise that often accompanies Arabic CloudStream titles
-    private val QUALITY_NOISE_REGEX = Regex(
-        "(?i)(?:\\[|\\(|\\b)(?:1080p|720p|480p|360p|2160p|4k|uhd|fhd|hd|bluray|blu-ray|web-dl|webrip|hdtv)(?:\\]|\\)|\\b)",
+    // Release / video quality tags commonly appended on movie, series, and FTP/SFTP titles
+    private val RELEASE_TAG_REGEX = Regex(
+        "(?i)(?<![\\p{L}\\p{N}])(?:" +
+            "2160p|1080p|720p|480p|360p|" +
+            "4k|uhd|fhd|" +
+            "bluray|blu-ray|bdrip|brrip|" +
+            "web-dl|webdl|webrip|web-rip|" +
+            "hdrip|dvdrip|camrip|hdcam|hdtv|remux|" +
+            "x264|x265|h\\.?264|h\\.?265|hevc" +
+            ")(?![\\p{L}\\p{N}])",
+    )
+
+    // Broader quality tokens (like standalone "HD") stripped only alongside Arabic streaming tags
+    private val ARABIC_CONTEXT_QUALITY_REGEX = Regex(
+        "(?i)(?<![\\p{L}\\p{N}])hd(?![\\p{L}\\p{N}])",
     )
 
     private val EMPTY_BRACKETS_REGEX = Regex("[(\\[{【«]\\s*[)\\]}】»]")
@@ -73,8 +87,16 @@ object TrackerTitleNormalizer {
     }
 
     /**
+     * Returns true if [title] contains common movie/series release or quality tags.
+     */
+    fun containsReleaseTags(title: String): Boolean {
+        return RELEASE_TAG_REGEX.containsMatchIn(title)
+    }
+
+    /**
      * Cleans [rawTitle] for automated tracker lookup (AniList, MAL, SIMKL).
-     * If stripping produces an empty string, falls back to the trimmed original title.
+     * Strips Arabic streaming tags as well as movie/series release tags (1080p, BluRay, WEB-DL,
+     * HDRip, etc.). If stripping produces an empty string, falls back to the trimmed original title.
      */
     fun normalizeForAutoMatch(rawTitle: String): String {
         val trimmed = rawTitle.trim()
@@ -85,17 +107,28 @@ object TrackerTitleNormalizer {
             return trimmed
         }
 
-        if (!containsArabicTags(trimmed)) {
+        val hasArabicTags = containsArabicTags(trimmed)
+        val hasReleaseTags = containsReleaseTags(trimmed)
+        if (!hasArabicTags && !hasReleaseTags) {
             return trimmed
         }
 
-        var cleaned = ARABIC_DIACRITICS_REGEX.replace(trimmed, "")
-
-        for (pattern in ARABIC_PHRASE_PATTERNS) {
-            cleaned = pattern.replace(cleaned, " ")
+        var cleaned = if (hasArabicTags) {
+            ARABIC_DIACRITICS_REGEX.replace(trimmed, "")
+        } else {
+            trimmed
         }
-        cleaned = ARABIC_TAG_WORDS_REGEX.replace(cleaned, " ")
-        cleaned = QUALITY_NOISE_REGEX.replace(cleaned, " ")
+
+        if (hasArabicTags) {
+            for (pattern in ARABIC_PHRASE_PATTERNS) {
+                cleaned = pattern.replace(cleaned, " ")
+            }
+            cleaned = ARABIC_TAG_WORDS_REGEX.replace(cleaned, " ")
+        }
+        cleaned = RELEASE_TAG_REGEX.replace(cleaned, " ")
+        if (hasArabicTags) {
+            cleaned = ARABIC_CONTEXT_QUALITY_REGEX.replace(cleaned, " ")
+        }
         cleaned = EMPTY_BRACKETS_REGEX.replace(cleaned, " ")
         cleaned = MULTI_SPACE_REGEX.replace(cleaned, " ").trim()
         cleaned = EDGE_PUNCTUATION_REGEX.replace(cleaned, "").trim()

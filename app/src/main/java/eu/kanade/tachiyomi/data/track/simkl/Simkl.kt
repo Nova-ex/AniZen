@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.ImportStatusFilter
 import eu.kanade.tachiyomi.data.track.ImportableEntry
 import eu.kanade.tachiyomi.data.track.ImportableTracker
+import eu.kanade.tachiyomi.data.track.TrackerTitleNormalizer
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.simkl.SimklApi.Companion.POSTERS_URL
 import eu.kanade.tachiyomi.data.track.simkl.dto.SimklOAuth
@@ -16,6 +17,8 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import uy.kohesive.injekt.injectLazy
 import tachiyomi.domain.track.model.Track as DomainAnimeTrack
@@ -51,9 +54,33 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
     }
 
     override suspend fun update(track: Track, didWatchEpisode: Boolean): Track {
-        if (track.status != COMPLETED) {
+        // ANZ -->
+        val mediaType = SimklMediaType.fromTrackingUrl(track.tracking_url)
+        if (mediaType == SimklMediaType.MOVIE) {
+            track.total_episodes = 1L
+            when {
+                didWatchEpisode -> {
+                    track.status = COMPLETED
+                    track.last_episode_seen = 1.0
+                }
+                track.status == COMPLETED -> {
+                    track.last_episode_seen = 1.0
+                }
+                track.status == WATCHING && track.last_episode_seen >= 1.0 -> {
+                    track.status = COMPLETED
+                    track.last_episode_seen = 1.0
+                }
+                track.status == WATCHING || track.status == ON_HOLD -> {
+                    track.status = PLAN_TO_WATCH
+                    track.last_episode_seen = 0.0
+                }
+                else -> {
+                    track.last_episode_seen = 0.0
+                }
+            }
+        } else if (track.status != COMPLETED) {
             if (didWatchEpisode) {
-                if (track.last_episode_seen.toLong() == track.total_episodes && track.total_episodes > 0) {
+                if (track.total_episodes > 0 && track.last_episode_seen.toLong() >= track.total_episodes) {
                     track.status = COMPLETED
                 } else {
                     track.status = WATCHING
@@ -62,48 +89,102 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
         }
 
         return api.updateLibAnime(track)
+        // ANZ <--
     }
 
     override suspend fun bind(track: Track, hasSeenEpisodes: Boolean): Track {
+        // ANZ -->
+        val mediaType = SimklMediaType.fromTrackingUrl(track.tracking_url)
+        track.tracking_url = mediaType.trackingUrl(track.remote_id)
+
+        if (mediaType == SimklMediaType.MOVIE) {
+            track.total_episodes = 1L
+        } else if (mediaType == SimklMediaType.TV && track.total_episodes <= 0L) {
+            api.getShowDetails(track.remote_id)?.totalEpisodes?.takeIf { it > 0L }?.let {
+                track.total_episodes = it
+            }
+        }
+
         val remoteTrack = api.findLibAnime(track)
         return if (remoteTrack != null) {
             track.copyPersonalFrom(remoteTrack)
             track.library_id = remoteTrack.library_id
 
-            if (track.status != COMPLETED) {
-                track.status = if (hasSeenEpisodes) WATCHING else track.status
+            if (mediaType == SimklMediaType.MOVIE) {
+                track.total_episodes = 1L
+                if (hasSeenEpisodes || track.status == COMPLETED) {
+                    track.status = COMPLETED
+                    track.last_episode_seen = 1.0
+                }
+            } else {
+                if (remoteTrack.total_episodes > 0L) {
+                    track.total_episodes = remoteTrack.total_episodes
+                }
+                if (track.status != COMPLETED && hasSeenEpisodes) {
+                    track.status = if (track.total_episodes > 0L && track.last_episode_seen.toLong() >= track.total_episodes) {
+                        COMPLETED
+                    } else {
+                        WATCHING
+                    }
+                }
             }
 
             update(track)
         } else {
             // Set default fields if it's not found in the list
-            track.status = if (hasSeenEpisodes) WATCHING else PLAN_TO_WATCH
             track.score = 0.0
-            add(track)
+            if (mediaType == SimklMediaType.MOVIE) {
+                if (hasSeenEpisodes) {
+                    track.status = COMPLETED
+                    track.last_episode_seen = 1.0
+                    update(track)
+                } else {
+                    track.status = PLAN_TO_WATCH
+                    track.last_episode_seen = 0.0
+                    add(track)
+                }
+            } else {
+                track.status = if (hasSeenEpisodes) WATCHING else PLAN_TO_WATCH
+                add(track)
+            }
         }
+        // ANZ <--
     }
 
     override suspend fun searchAnime(query: String): List<TrackSearch> {
         // ANZ -->
-        val normalized = eu.kanade.tachiyomi.data.track.TrackerTitleNormalizer.normalizeForAutoMatch(query)
-        val results = api.searchAnime(normalized, "anime") +
-            api.searchAnime(normalized, "tv") +
-            api.searchAnime(normalized, "movie")
+        val normalized = TrackerTitleNormalizer.normalizeForAutoMatch(query)
+        val results = api.search(normalized)
         if (results.isNotEmpty() || normalized == query) {
             return results
         }
-        return api.searchAnime(query, "anime") +
-            api.searchAnime(query, "tv") +
-            api.searchAnime(query, "movie")
+        return api.search(query)
         // ANZ <--
     }
 
     override suspend fun refresh(track: Track): Track {
+        // ANZ -->
+        val mediaType = SimklMediaType.fromTrackingUrl(track.tracking_url)
+        track.tracking_url = mediaType.trackingUrl(track.remote_id)
+
         api.findLibAnime(track)?.let { remoteTrack ->
             track.copyPersonalFrom(remoteTrack)
-            track.total_episodes = remoteTrack.total_episodes
+            if (mediaType == SimklMediaType.MOVIE) {
+                track.total_episodes = 1L
+            } else if (remoteTrack.total_episodes > 0L) {
+                track.total_episodes = remoteTrack.total_episodes
+            }
+        }
+
+        if (mediaType == SimklMediaType.MOVIE) {
+            track.total_episodes = 1L
+        } else if (mediaType == SimklMediaType.TV && track.total_episodes <= 0L) {
+            api.getShowDetails(track.remote_id)?.totalEpisodes?.takeIf { it > 0L }?.let {
+                track.total_episodes = it
+            }
         }
         return track
+        // ANZ <--
     }
 
     override fun getLogo() = R.drawable.ic_tracker_simkl
@@ -138,6 +219,9 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
             val user = api.getCurrentUser()
             saveCredentials(user.toString(), oauth.accessToken)
         } catch (e: Throwable) {
+            // ANZ -->
+            logcat(LogPriority.ERROR, e) { "Simkl OAuth login failed" }
+            // ANZ <--
             logout()
         }
     }
@@ -165,13 +249,18 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
     }
 
     override suspend fun getImportableList(): List<ImportableEntry> {
+        // ANZ -->
         val syncResult = api.getAllItems()
-        val allItems = (syncResult.anime.orEmpty() + syncResult.tv.orEmpty() + syncResult.shows.orEmpty() + syncResult.movies.orEmpty())
-            .distinctBy { (it.show?.ids?.simkl ?: it.movie?.ids?.simkl) }
+        val typedItems = buildList {
+            syncResult.anime.orEmpty().forEach { add(it to SimklMediaType.ANIME) }
+            syncResult.shows.orEmpty().forEach { add(it to SimklMediaType.TV) }
+            syncResult.tv.orEmpty().forEach { add(it to SimklMediaType.TV) }
+            syncResult.movies.orEmpty().forEach { add(it to SimklMediaType.MOVIE) }
+        }.distinctBy { (item, mediaType) -> item.getMediaObject(mediaType)?.ids?.simkl }
 
-        return allItems.mapNotNull { item ->
-            val resultData = item.show ?: item.movie ?: return@mapNotNull null
-            val isMovie = item.movie != null
+        return typedItems.mapNotNull { (item, mediaType) ->
+            val resultData = item.getMediaObject(mediaType) ?: return@mapNotNull null
+            val isMovie = mediaType == SimklMediaType.MOVIE
             val statusStr = item.status ?: "watching"
             val mappedStatusFilter = when (statusStr) {
                 "watching" -> ImportStatusFilter.WATCHING
@@ -180,7 +269,7 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
                 "hold" -> ImportStatusFilter.ON_HOLD
                 else -> null
             }
-            val cover = resultData.poster?.let { "$POSTERS_URL${it}_m.webp" } ?: ""
+            val cover = resultData.poster?.takeIf { it.isNotBlank() }?.let { "$POSTERS_URL${it}_m.jpg" } ?: ""
             val totalEps = if (isMovie) 1L else (item.totalEpisodesCount ?: 0L)
             val epsSeen = if (isMovie) {
                 if (statusStr == "completed") 1 else 0
@@ -199,8 +288,9 @@ class Simkl(id: Long) : BaseTracker(id, "Simkl"), AnimeTracker, ImportableTracke
                 statusFilter = mappedStatusFilter,
                 startDate = 0L,
                 finishDate = 0L,
-                trackingUrl = "https://simkl.com/${if (isMovie) "movies" else "anime"}/${resultData.ids.simkl}",
+                trackingUrl = mediaType.trackingUrl(resultData.ids.simkl),
             )
         }
+        // ANZ <--
     }
 }
